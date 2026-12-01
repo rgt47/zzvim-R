@@ -247,16 +247,21 @@ function! zzvim_r#auto_lcd_project_root() abort
     endif
 endfunction
 
-" True when cwd (or an ancestor) contains a Makefile with an 'r:'
-" target. Used to decide whether <LocalLeader>r should invoke the
-" Docker workflow via 'make r'.
-" Known bug (see test/COVERAGE.md): the regex requires a newline
-" before 'r:', so a Makefile whose first line is 'r:' is missed.
+" True when cwd is inside a zzcollab workspace (a .zzcollab marker
+" above cwd) whose root Makefile has an 'r:' target. Used to decide
+" whether <LocalLeader>r should invoke the Docker workflow via 'mr r'.
+" The test matches the one 'mr' applies, so zzvim-R never launches
+" 'mr r' in a directory that 'mr' will reject; a Makefile alone (with
+" the marker missing) previously sent it down that path.
 function! zzvim_r#is_zzcollab_project() abort
-    let l:makefile = findfile('Makefile', '.;')
-    if empty(l:makefile)
+    let l:root = zzvim_r#get_project_root()
+    if empty(l:root)
+        return 0
+    endif
+    let l:makefile = l:root . '/Makefile'
+    if !filereadable(l:makefile)
         return 0
     endif
     let l:content = join(readfile(l:makefile), "\n")
-    return l:content =~# '\n\s*r\s*:'
+    return l:content =~# '\%(^\|\n\)\s*r\s*:'
 endfunction

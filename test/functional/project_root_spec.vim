@@ -118,44 +118,53 @@ function! s:suite.is_inside_zzcollab_false_in_empty_dir() abort
 endfunction
 
 " =================================================================
-" s:IsZzCollabProject — Makefile with an 'r:' target
+" s:IsZzCollabProject: .zzcollab marker plus a root Makefile with an
+" 'r:' target (the same test 'mr' applies before running 'make r')
 " =================================================================
 
-function! s:suite.zzcollab_project_true_for_makefile_with_r_target() abort
+function! s:suite.zzcollab_project_true_for_marker_and_r_target() abort
+    call writefile([], s:tmpdir . '/.zzcollab')
     call writefile(['.PHONY: r', 'r:', "\tdocker run --rm -it r-base"], s:tmpdir . '/Makefile')
     execute 'lcd' fnameescape(s:tmpdir)
     call s:assert.truthy(s:IsZzCollabProject())
 endfunction
 
+function! s:suite.zzcollab_project_false_for_makefile_without_marker() abort
+    " Regression: a Makefile with an r: target but no .zzcollab
+    " marker used to select the Docker path, where 'mr r' then
+    " failed and the prompt wait ran its full 30 s timeout.
+    call writefile(['.PHONY: r', 'r:', "\tdocker run"], s:tmpdir . '/Makefile')
+    execute 'lcd' fnameescape(s:tmpdir)
+    call s:assert.falsy(s:IsZzCollabProject())
+endfunction
+
 function! s:suite.zzcollab_project_false_for_makefile_without_r_target() abort
+    call writefile([], s:tmpdir . '/.zzcollab')
     call writefile(['.PHONY: build', 'build:', "\techo build"], s:tmpdir . '/Makefile')
     execute 'lcd' fnameescape(s:tmpdir)
     call s:assert.falsy(s:IsZzCollabProject())
 endfunction
 
 function! s:suite.zzcollab_project_false_when_no_makefile() abort
+    call writefile([], s:tmpdir . '/.zzcollab')
     execute 'lcd' fnameescape(s:tmpdir)
     call s:assert.falsy(s:IsZzCollabProject())
 endfunction
 
-function! s:suite.zzcollab_project_finds_makefile_in_parent() abort
-    " Realistic Makefile with a leading .PHONY declaration; the
-    " plugin's r:-target regex requires a preceding newline so a
-    " lone first-line 'r:' is missed (see next spec).
+function! s:suite.zzcollab_project_found_from_subdirectory() abort
+    call writefile([], s:tmpdir . '/.zzcollab')
     call writefile(['.PHONY: r', 'r:', "\tdocker run"], s:tmpdir . '/Makefile')
     call mkdir(s:tmpdir . '/sub', 'p')
     execute 'lcd' fnameescape(s:tmpdir . '/sub')
     call s:assert.truthy(s:IsZzCollabProject())
 endfunction
 
-function! s:suite.zzcollab_project_first_line_r_target_not_detected() abort
-    " Documents a plugin bug: the regex used to detect a zzcollab
-    " project is '\n\s*r\s*:', which requires a newline *before*
-    " the 'r:' target. A Makefile whose very first line is 'r:'
-    " is therefore not recognized as a zzcollab project, even
-    " though Make itself would honor the target. A future fix
-    " should use '\%(^\|\n\)\s*r\s*:' or equivalent.
+function! s:suite.zzcollab_project_first_line_r_target_detected() abort
+    " Formerly a documented bug: the regex required a newline
+    " before 'r:', so a Makefile whose first line is 'r:' was
+    " missed. The regex now also matches at the start of the file.
+    call writefile([], s:tmpdir . '/.zzcollab')
     call writefile(['r:', "\tdocker run"], s:tmpdir . '/Makefile')
     execute 'lcd' fnameescape(s:tmpdir)
-    call s:assert.falsy(s:IsZzCollabProject())
+    call s:assert.truthy(s:IsZzCollabProject())
 endfunction

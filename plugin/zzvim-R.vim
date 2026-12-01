@@ -623,8 +623,25 @@ function! s:OpenDockerRTerminal(...) abort
     endif
 endfunction
 
+" True while the terminal's job is still running. A terminal whose
+" command exited (e.g. 'mr r' rejecting the directory) can never show
+" an R prompt, so the wait below stops instead of running to timeout.
+function! s:TerminalJobRunning(bufnr) abort
+    if has('nvim')
+        let l:job = getbufvar(a:bufnr, 'terminal_job_id', 0)
+        if l:job <= 0
+            return 1
+        endif
+        return jobwait([l:job], 0)[0] == -1
+    elseif exists('*term_getstatus')
+        return term_getstatus(a:bufnr) =~# 'running'
+    endif
+    return 1
+endfunction
+
 " Poll terminal buffer until R's interactive prompt (>) is visible, or
-" until timeout_ms milliseconds elapse.  Returns 1 on success, 0 on timeout.
+" until timeout_ms milliseconds elapse, or the terminal's job exits.
+" Returns 1 on success, 0 on timeout or exit.
 " Works in both Vim (term_getsize / term_getline) and Neovim (nvim API).
 function! s:WaitForRPrompt(bufnr, timeout_ms) abort
     let l:interval = 250
@@ -632,6 +649,9 @@ function! s:WaitForRPrompt(bufnr, timeout_ms) abort
     while l:elapsed < a:timeout_ms
         execute 'sleep ' . l:interval . 'm'
         let l:elapsed += l:interval
+        if !s:TerminalJobRunning(a:bufnr)
+            return 0
+        endif
         let l:found = 0
         if has('nvim')
             try

@@ -73,9 +73,6 @@ to assert the correct behavior.
    the cursor as already inside it, never checking whether the
    chunk closed.
 
-2. **`s:IsZzCollabProject` misses first-line `r:` target**
-   (`project_root_spec.vim::zzcollab_project_first_line_r_target_not_detected`).
-   The regex `\n\s*r\s*:` requires a newline *before* the
-   target. A minimal Makefile whose first line is `r:` is
-   misclassified as not-a-zzcollab-project. Fix: use
-   `\%(^\|\n\)\s*r\s*:`.
+2. **`s:IsZzCollabProject` misses first-line `r:` target**:
+   fixed 2026-12-01. The regex is now `\%(^\|\n\)\s*r\s*:`, and
+   the spec is `zzcollab_project_first_line_r_target_detected`.
