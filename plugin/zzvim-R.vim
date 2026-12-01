@@ -1010,6 +1010,43 @@ function! s:MovePrevChunk() abort
 endfunction
 
 
+" True when the cursor is on a code line inside an R chunk. Fence lines
+" count as outside. Scanning upward, the first fence found decides: an R
+" chunk start means inside; any other fence (a chunk end, or a chunk in
+" another language) means outside.
+function! s:CursorInRChunk() abort
+    let l:start = get(g:, 'zzvim_r_chunk_start', '^```\s*{\?\s*[rR]\>')
+    let l:lnum = line('.')
+    if getline(l:lnum) =~# '^\s*```'
+        return 0
+    endif
+    for l:n in range(l:lnum - 1, 1, -1)
+        let l:text = getline(l:n)
+        if l:text =~# l:start
+            return 1
+        endif
+        if l:text =~# '^\s*```'
+            return 0
+        endif
+    endfor
+    return 0
+endfunction
+
+" <CR> and <LocalLeader><CR>: in R Markdown and Quarto, prose is not R, so
+" outside an R chunk fall back to Vim's native <CR> (next line) instead of
+" sending the line to R, where it would only raise parse errors.
+function! s:SmartSend(with_comments) abort
+    if &filetype =~# '^\(rmd\|quarto\)$' && !s:CursorInRChunk()
+        execute "normal! \<CR>"
+        return
+    endif
+    if a:with_comments
+        call s:SendToRWithComments('')
+    else
+        call s:SendToR('')
+    endif
+endfunction
+
 function! s:SubmitChunk() abort
     " Use the generalized function for chunk submission
     call s:SendToR('chunk')
@@ -1719,8 +1756,8 @@ noremap <silent> <Plug>(zzvim-r-split-horizontal)    :call <SID>ROpenSplitComman
 
 " --- Sending code ---
 xnoremap <silent> <Plug>(zzvim-r-send-selection) :<C-u>call <SID>SendToR('selection')<CR>
-nnoremap <silent> <Plug>(zzvim-r-send-smart)          :call <SID>SendToR('')<CR>
-nnoremap <silent> <Plug>(zzvim-r-send-smart-comments) :call <SID>SendToRWithComments('')<CR>
+nnoremap <silent> <Plug>(zzvim-r-send-smart)          :call <SID>SmartSend(0)<CR>
+nnoremap <silent> <Plug>(zzvim-r-send-smart-comments) :call <SID>SmartSend(1)<CR>
 nnoremap <silent> <Plug>(zzvim-r-pipe-newline)        :call <SID>AddPipeAndNewLine()<CR>
 nnoremap <silent> <Plug>(zzvim-r-send-line)           :call <SID>SendToR('line')<CR>
 nnoremap <silent> <Plug>(zzvim-r-send-function)       :call <SID>SendToR('function')<CR>
