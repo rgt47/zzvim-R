@@ -177,8 +177,14 @@ function! zzvim_r#is_block_start(line) abort
     " Function calls that start at beginning of line (not continuation lines).
     " Exclude lines that start with closing characters or are clearly
     " continuation lines, and lone parameter-name lines with parentheses.
-    if a:line =~# '^\s*[a-zA-Z_][a-zA-Z0-9_.]*\s*(' && a:line !~ '^\s*[)}\],]'
-        if a:line !~ '^\s*[a-zA-Z_][a-zA-Z0-9_.]*\s*)\s*$'
+    " The callee may be qualified: pkg::f(, pkg:::f(, obj$f(, obj@f(, and
+    " chains such as knitr::opts_chunk$set(. A plain-name-only pattern sent
+    " opts_chunk$set( alone, and R reported a parse error.
+    let l:name = '[a-zA-Z._][a-zA-Z0-9_.]*'
+    let l:callee = '\%(' . l:name . ':::\?\)\?' . l:name
+        \ . '\%([$@]' . l:name . '\)*'
+    if a:line =~# '^\s*' . l:callee . '\s*(' && a:line !~ '^\s*[)}\],]'
+        if a:line !~ '^\s*' . l:callee . '\s*)\s*$'
             return 1
         endif
     endif

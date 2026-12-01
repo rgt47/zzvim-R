@@ -49,6 +49,19 @@ function! s:suite.is_block_start_function_call_with_open_paren() abort
     call s:assert.truthy(s:IsBlockStart('c(1, 2, 3)'))
 endfunction
 
+function! s:suite.is_block_start_qualified_call_names() abort
+    " Regression: names with $, ::, :::, or @ were not recognized, so
+    " opts_chunk$set( was sent alone and R reported a parse error.
+    call s:assert.truthy(s:IsBlockStart('opts_chunk$set('))
+    call s:assert.truthy(s:IsBlockStart('knitr::opts_chunk$set('))
+    call s:assert.truthy(s:IsBlockStart('dplyr::filter(df,'))
+    call s:assert.truthy(s:IsBlockStart('pkg:::internal_fn('))
+    call s:assert.truthy(s:IsBlockStart('obj@method('))
+    call s:assert.truthy(s:IsBlockStart('.hidden_fn('))
+    " A lone qualified name with ')' is still a continuation, not a start.
+    call s:assert.falsy(s:IsBlockStart('  pkg::x)'))
+endfunction
+
 function! s:suite.is_block_start_unbalanced_assignment() abort
     " An assignment whose RHS opens a paren without closing it signals
     " a multi-line block. A complete single-line assignment should not.
@@ -188,4 +201,48 @@ function! s:suite.getcodeblock_multiline_c_call() abort
     let block = s:GetCodeBlock()
     call s:assert.equals(len(block), 5)
     call s:assert.equals(block[4], ')')
+endfunction
+
+function! s:suite.getcodeblock_multiline_dollar_call() abort
+    " The report.Rmd setup chunk that was sent one line at a time.
+    call s:fixture([
+        \ 'opts_chunk$set(',
+        \ '  warning = FALSE, message = FALSE, echo = FALSE,',
+        \ '  fig.width = 4.5, fig.height = 3.5,',
+        \ '  results = "asis", dev = "pdf",',
+        \ '  cache.path = "cache/"',
+        \ ')',
+        \ ], 1)
+    let block = s:GetCodeBlock()
+    call s:assert.equals(len(block), 6)
+    call s:assert.equals(block[5], ')')
+endfunction
+
+function! s:suite.send_text_for_dollar_call_is_whole_call() abort
+    " The text <CR> actually sends (GetTextByType with no explicit type),
+    " from the first line of the call, inside an Rmd-like sequence.
+    let l:GetTextByType = g:ZzvimRTestFunc('GetTextByType')
+    call s:fixture([
+        \ 'library(mvtnorm)',
+        \ '',
+        \ 'opts_chunk$set(',
+        \ '  warning = FALSE, message = FALSE, echo = FALSE,',
+        \ '  cache.path = "cache/"',
+        \ ')',
+        \ 'options(scipen = 1, digits = 3)',
+        \ ], 3)
+    let text = l:GetTextByType('')
+    call s:assert.equals(len(text), 4)
+    call s:assert.equals(text[0], 'opts_chunk$set(')
+    call s:assert.equals(text[3], ')')
+endfunction
+
+function! s:suite.getcodeblock_multiline_namespaced_call() abort
+    call s:fixture([
+        \ 'knitr::opts_chunk$set(',
+        \ '  echo = FALSE',
+        \ ')',
+        \ ], 1)
+    let block = s:GetCodeBlock()
+    call s:assert.equals(len(block), 3)
 endfunction
