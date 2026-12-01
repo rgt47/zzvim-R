@@ -1,11 +1,12 @@
 # ============================================================================
-# zzvim-R .Rprofile.local v2.1.0
+# zzvim-R .Rprofile.local v2.2.0
 # ============================================================================
 # Unified Graphics System - Plots and Tables
 # Display plots and tables in kitty terminal with unified history.
 # Architecture: PDF master + PNG preview for both plots and tables.
 #
 # Version history:
+#   v2.2.0 (2026-12): .zz() deletes the submitted file even on error
 #   v2.1.0 (2026-10): Erase the .zz() call line before showing sourced code
 #   v2.0.0 (2026-10): Define .zz() here so it is never echoed at the prompt
 #   v1.9.0 (2026-02): Unified graphics system - plots + tables
@@ -509,9 +510,10 @@ if (.terminal != "none" && Sys.info()["sysname"] %in% c("Darwin", "Linux")) {
 # ============================================================================
 # Defined here (sourced silently at startup) so it never appears as echoed
 # terminal input.  The plugin writes submitted code to .zz.R and calls
-# .zz(".zz.R"); source() executes it with echo, unlink() deletes it.
+# .zz(".zz.R"); source() executes it with echo, and the on.exit() handler
+# deletes it even when the code errors.
 .zz <- function(f) {
+  on.exit(unlink(f), add = TRUE)
   if (isatty(stdout())) cat("\033[1A\033[2K\r", sep = "")
-  source(f, echo = TRUE)
-  unlink(f)
+  invisible(source(f, echo = TRUE))
 }

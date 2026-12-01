@@ -682,10 +682,14 @@ function! s:WaitForRPrompt(bufnr, timeout_ms) abort
 endfunction
 
 " The .zz code-submission helper. It erases its own echoed call line, then
-" sources and deletes the submitted file. Kept in sync with the definition
-" in the zzcollab .Rprofile template.
-let s:zz_definition = '.zz <- function(f) { if (isatty(stdout())) '
-    \ . 'cat("\033[1A\033[2K\r", sep=""); source(f, echo=TRUE); unlink(f) }'
+" sources and deletes the submitted file. The deletion is registered with
+" on.exit() so it also runs when the code errors; with unlink() after
+" source(), every failed submission (a parse error from prose sent out of
+" an Rmd, a runtime error) left its .zz.N.R file behind. Kept in sync with
+" the zzcollab .Rprofile template and templates/.Rprofile.local.
+let s:zz_definition = '.zz <- function(f) { on.exit(unlink(f), add=TRUE); '
+    \ . 'if (isatty(stdout())) cat("\033[1A\033[2K\r", sep=""); '
+    \ . 'invisible(source(f, echo=TRUE)) }'
 
 " Define .zz in a freshly started R session without leaving the definition
 " in the console. Typing it directly echoes a line long enough to wrap in a
