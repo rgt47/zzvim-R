@@ -468,6 +468,15 @@ function! s:GetBufferTerminal() abort
         " Associate the terminal with the source buffer.
         let b:r_terminal_id = terminal_id
         echo ''
+        " No R prompt (timeout, or 'make r' stopped at its host-R [y/N]
+        " question): report failure so the caller sends nothing. Sending
+        " would type the .zz() call into that prompt and answer it. The
+        " association is kept, so the next send reuses this terminal once
+        " R is running there.
+        if !l:ready
+            let s:terminal_not_ready = 1
+            return -1
+        endif
         return b:r_terminal_id
     endif
     echo ''
@@ -640,8 +649,10 @@ function! s:TerminalJobRunning(bufnr) abort
 endfunction
 
 " Poll terminal buffer until R's interactive prompt (>) is visible, or
-" until timeout_ms milliseconds elapse, or the terminal's job exits.
-" Returns 1 on success, 0 on timeout or exit.
+" until timeout_ms milliseconds elapse, or the terminal's job exits, or
+" the terminal is waiting on a [y/N] question (e.g. make r offering host
+" R when no container runtime is found), which R cannot get past alone.
+" Returns 1 on success, 0 otherwise.
 " Works in both Vim (term_getsize / term_getline) and Neovim (nvim API).
 function! s:WaitForRPrompt(bufnr, timeout_ms) abort
     let l:interval = 250
@@ -652,7 +663,7 @@ function! s:WaitForRPrompt(bufnr, timeout_ms) abort
         if !s:TerminalJobRunning(a:bufnr)
             return 0
         endif
-        let l:found = 0
+        let l:lines = []
         if has('nvim')
             try
                 " Scan all lines: neovim terminal buffers have fixed height
@@ -660,23 +671,22 @@ function! s:WaitForRPrompt(bufnr, timeout_ms) abort
                 " while the last 5 rows are empty padding.  Searching only
                 " the tail therefore misses the prompt and always times out.
                 let l:lines = nvim_buf_get_lines(a:bufnr, 0, -1, 0)
-                for l:line in l:lines
-                    if trim(l:line) =~# '^>\s*$'
-                        let l:found = 1 | break
-                    endif
-                endfor
             catch
             endtry
         elseif exists('*term_getsize')
             let l:sz   = term_getsize(a:bufnr)
             let l:rows = get(l:sz, 0, 24)
-            for l:r in range(1, l:rows)
-                if trim(term_getline(a:bufnr, l:r)) =~# '^>\s*$'
-                    let l:found = 1 | break
-                endif
-            endfor
+            let l:lines = map(range(1, l:rows), 'term_getline(a:bufnr, v:val)')
         endif
-        if l:found | return 1 | endif
+        for l:line in l:lines
+            let l:text = trim(l:line)
+            if l:text =~# '^>\s*$'
+                return 1
+            endif
+            if l:text =~# '\[[yY]/[nN]\]$'
+                return 0
+            endif
+        endfor
     endwhile
     return 0
 endfunction
@@ -788,13 +798,20 @@ endfunction
 "   a:stay_on_line (boolean) - whether to keep cursor on current line 
 "                              (unused in current implementation)
 " Returns: nothing (void) - uses silent execution, no user prompts
+" Returns 1 when the command was sent, 0 otherwise, so a caller that wrote
+" a temporary file for the command can remove it when nothing will run it.
 function! s:Send_to_r(cmd, stay_on_line) abort
     " Get buffer-specific terminal (creates if needed)
+    let s:terminal_not_ready = 0
     let target_terminal = s:GetBufferTerminal()
 
     if target_terminal == -1
-        call s:Error("Could not create or find R terminal for this buffer.")
-        return
+        if s:terminal_not_ready
+            call s:Error("R is not running in the new terminal (see its output); nothing was sent. Resend once R has started.")
+        else
+            call s:Error("Could not create or find R terminal for this buffer.")
+        endif
+        return 0
     endif
 
     " Command Transmission with Error Handling
@@ -819,7 +836,7 @@ function! s:Send_to_r(cmd, stay_on_line) abort
             else
                 " Terminal exists but isn't running - likely crashed or closed
                 call s:Error("Terminal is not active")
-                return
+                return 0
             endif
         endif
     catch
@@ -827,7 +844,7 @@ function! s:Send_to_r(cmd, stay_on_line) abort
         " v:exception contains error message from failed operation
         " This catches Vim errors like terminal not responding, etc.
         call s:Error("Failed to send to R terminal: " . v:exception)
-        return
+        return 0
     endtry
 
     " Optional Cursor Movement (Legacy Feature)
@@ -838,6 +855,7 @@ function! s:Send_to_r(cmd, stay_on_line) abort
         " Useful for rapid line-by-line execution workflow
         normal! j
     endif
+    return 1
 endfunction
 
 " Extract Text from Visual Selection with Precise Boundaries
@@ -1187,7 +1205,11 @@ function! s:SendToR(selection_type, ...) abort
     " For standalone projects: use absolute path (R's cwd may differ)
     let source_path = is_zzcollab ? temp_filename : temp_file
     let r_cmd = '.zz("' . source_path . '")'
-    call s:Send_to_r(r_cmd, 1)
+    if !s:Send_to_r(r_cmd, 1)
+        " Nothing will source the file, so .zz() will not delete it.
+        call delete(temp_file)
+        return
+    endif
     
     " Phase 3: Determine actual submission type for cursor movement
     let actual_type = a:selection_type
@@ -1306,8 +1328,11 @@ function! s:SendToRWithComments(selection_type) abort
     call writefile(capture_lines, temp_file)
 
     " Phase 4: Execute the wrapped code with relative path
-    call s:Send_to_r('source("' . temp_filename . '")', 1)
-    
+    if !s:Send_to_r('source("' . temp_filename . '")', 1)
+        call delete(temp_file)
+        return
+    endif
+
     " Brief delay to ensure output file is written
     sleep 100m
     
