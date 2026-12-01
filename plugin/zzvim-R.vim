@@ -455,10 +455,9 @@ function! s:GetBufferTerminal() abort
             " (e.g. the host-R [y/N] fallback); sending text there would
             " answer it.  Leave focus on the terminal so the user can respond.
             if l:is_docker && l:ready
-                " Safety-net .zz injection (harmless if .Rprofile.local already
-                " defined it; guards against prompt-detection edge cases).
-                call s:compat_term_sendkeys(terminal_id,
-                    \ '.zz <- function(f) { if (isatty(stdout())) cat("\033[1A\033[2K\r", sep=""); source(f, echo=TRUE); unlink(f) }' . "\n")
+                " Most project .Rprofiles predate the .zz definition, so it
+                " is required, not only a safety net; see s:InjectZzHelper.
+                call s:InjectZzHelper(terminal_id, 1)
                 sleep 50m
                 " Return to the source buffer now that R is ready.
                 wincmd p
@@ -662,6 +661,36 @@ function! s:WaitForRPrompt(bufnr, timeout_ms) abort
     return 0
 endfunction
 
+" The .zz code-submission helper. It erases its own echoed call line, then
+" sources and deletes the submitted file. Kept in sync with the definition
+" in the zzcollab .Rprofile template.
+let s:zz_definition = '.zz <- function(f) { if (isatty(stdout())) '
+    \ . 'cat("\033[1A\033[2K\r", sep=""); source(f, echo=TRUE); unlink(f) }'
+
+" Define .zz in a freshly started R session without leaving the definition
+" in the console. Typing it directly echoes a line long enough to wrap in a
+" narrow pane, and a one-line erase cannot remove a wrapped echo. Instead the
+" definition goes into a file whose first statement erases the short
+" source() line R echoes, and whose last statement deletes the file.
+" The path is always relative so the echoed line stays short enough not to
+" wrap: container R starts in the mounted project root, and host R
+" (started with --vanilla) in Vim's working directory.
+function! s:InjectZzHelper(terminal_id, is_docker) abort
+    let l:root = zzvim_r#get_project_root()
+    let l:dir = (a:is_docker && !empty(l:root)) ? l:root : getcwd()
+    if !filewritable(l:dir)
+        call s:compat_term_sendkeys(a:terminal_id, s:zz_definition . "\n")
+        return
+    endif
+    call writefile([
+        \ 'if (isatty(stdout())) cat("\033[1A\033[2K\r", sep = "")',
+        \ s:zz_definition,
+        \ 'invisible(unlink(".zz_init.R"))'
+        \ ], l:dir . '/.zz_init.R')
+    call s:compat_term_sendkeys(a:terminal_id,
+        \ 'source(".zz_init.R")' . "\n")
+endfunction
+
 " Configure terminal after creation (shared between local and Docker)
 function! s:ConfigureTerminal(terminal_name, is_docker) abort
     " Check if .Rprofile.local needs updating
@@ -702,8 +731,7 @@ function! s:ConfigureTerminal(terminal_name, is_docker) abort
     " the container and R start up, and calls wincmd p once R is ready.
     if !a:is_docker
         call s:WaitForRPrompt(current_terminal, 10000)
-        call s:compat_term_sendkeys(current_terminal,
-            \ '.zz <- function(f) { if (isatty(stdout())) cat("\033[1A\033[2K\r", sep=""); source(f, echo=TRUE); unlink(f) }' . "\n")
+        call s:InjectZzHelper(current_terminal, 0)
         wincmd p
         let b:r_terminal_id = current_terminal
     endif
