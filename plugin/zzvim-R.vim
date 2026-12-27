@@ -198,6 +198,12 @@ let g:loaded_zzvim_r = 1
 " Plugin version for compatibility checking and debugging
 let g:zzvim_r_version = '0.10.4'
 
+" Line continuation needs the Vim default 'cpoptions'. Vim started without a
+" vimrc ('vim -es') runs in Vi-compatible mode, where a continuation line is
+" an error (E10). The user's value is restored at the end of this file.
+let s:save_cpo = &cpoptions
+set cpoptions&vim
+
 " =============================================================================
 " CONFIGURATION INITIALIZATION WITH SAFE DEFAULTS
 " =============================================================================
@@ -4232,3 +4238,6 @@ if get(g:, 'zzvim_r_testing', 0)
         return function('s:' . a:name)
     endfunction
 endif
+
+let &cpoptions = s:save_cpo
+unlet s:save_cpo
